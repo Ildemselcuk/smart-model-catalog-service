@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_package = "com.ildemselcuk.smartcatalog.grpc";
+option java_outer_classname = "SmartModelCatalogProto";
+
+package smartcatalog.v1;
+
+service SmartModelService {
+  rpc CreateSmartModel(CreateSmartModelRequest) returns (SmartModelResponse);
+  rpc GetSmartModel(GetSmartModelRequest) returns (SmartModelResponse);
+  rpc SearchSmartModels(SearchSmartModelsRequest) returns (SearchSmartModelsResponse);
+}
+
+service SmartFeatureService {
+  rpc CreateSmartFeature(CreateSmartFeatureRequest) returns (SmartFeatureResponse);
+  rpc GetSmartFeature(GetSmartFeatureRequest) returns (SmartFeatureResponse);
+  rpc SearchSmartFeatures(SearchSmartFeaturesRequest) returns (SearchSmartFeaturesResponse);
+}
+
+message SmartFeatureMessage {
+  string identifier = 1;
+  string smart_model_identifier = 2;
+  string name = 3;
+  string type = 4;
+  string category = 5;
+}
+
+message SmartModelMessage {
+  string identifier = 1;
+  string name = 2;
+  string type = 3;
+  string category = 4;
+  repeated SmartFeatureMessage features = 5;
+}
+
+message CreateSmartModelRequest {
+  string identifier = 1;
+  string name = 2;
+  string type = 3;
+  string category = 4;
+}
+
+message GetSmartModelRequest {
+  string identifier = 1;
+}
+
+message SearchSmartModelsRequest {
+  string identifier = 1;
+  string name = 2;
+  string type = 3;
+  string category = 4;
+}
+
+message SmartModelResponse {
+  SmartModelMessage model = 1;
+}
+
+message SearchSmartModelsResponse {
+  repeated SmartModelMessage models = 1;
+}
+
+message CreateSmartFeatureRequest {
+  string identifier = 1;
+  string smart_model_identifier = 2;
+  string name = 3;
+  string type = 4;
+  string category = 5;
+}
+
+message GetSmartFeatureRequest {
+  string identifier = 1;
+}
+
+message SearchSmartFeaturesRequest {
+  string smart_model_identifier = 1;
+  string identifier = 2;
+  string name = 3;
+  string type = 4;
+  string category = 5;
+}
+
+message SmartFeatureResponse {
+  SmartFeatureMessage feature = 1;
+}
+
+message SearchSmartFeaturesResponse {
+  repeated SmartFeatureMessage features = 1;
+}
+
