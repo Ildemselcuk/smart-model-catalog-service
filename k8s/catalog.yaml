@@ -1,0 +1,139 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: smart-model-catalog-db
+type: Opaque
+stringData:
+  username: smartcatalog
+  password: smartcatalog
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector:
+    app: smart-model-catalog-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: smart-model-catalog-postgres
+  template:
+    metadata:
+      labels:
+        app: smart-model-catalog-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: smartcatalog
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: smart-model-catalog-db
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: smart-model-catalog-db
+                  key: password
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - smartcatalog
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: postgres-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: smart-model-catalog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: smart-model-catalog
+  template:
+    metadata:
+      labels:
+        app: smart-model-catalog
+    spec:
+      containers:
+        - name: smart-model-catalog
+          image: smart-model-catalog-service:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: grpc
+              containerPort: 9000
+          env:
+            - name: DB_JDBC_URL
+              value: jdbc:postgresql://postgres:5432/smartcatalog
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: smart-model-catalog-db
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: smart-model-catalog-db
+                  key: password
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: smart-model-catalog
+spec:
+  selector:
+    app: smart-model-catalog
+  ports:
+    - name: grpc
+      port: 9000
+      targetPort: grpc
+    - name: http
+      port: 8080
+      targetPort: http
+

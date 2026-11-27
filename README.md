@@ -1,0 +1,148 @@
+# Smart Model Catalog Service
+
+Quarkus ve gRPC ile geliştirilmiş, Smart Model ve bunlara bağlı Smart Feature kayıtlarını PostgreSQL'de saklayan Kubernetes mikroservisi.
+
+## Teknolojiler
+
+- Java 21
+- Quarkus 3.40.1.2 LTS
+- gRPC / Protocol Buffers
+- Hibernate ORM with Panache
+- PostgreSQL ve Flyway
+- Kubernetes
+
+## API
+
+| Service | RPC | Sonuç |
+|---|---|---|
+| `SmartModelService` | `CreateSmartModel` | Oluşturulan Smart Model |
+| `SmartModelService` | `GetSmartModel` | Model ve bağlı feature'lar |
+| `SmartModelService` | `SearchSmartModels` | Filtrelerle eşleşen modeller |
+| `SmartFeatureService` | `CreateSmartFeature` | Oluşturulan Smart Feature |
+| `SmartFeatureService` | `GetSmartFeature` | Identifier ile feature |
+| `SmartFeatureService` | `SearchSmartFeatures` | Filtrelerle eşleşen feature'lar |
+
+Arama alanları `identifier`, `name`, `type` ve `category` değerlerini exact-match olarak kullanır. Feature araması ayrıca `smart_model_identifier` kabul eder. Filtre verilmezse bütün kayıtlar döner.
+
+## Test ve build
+
+Gereksinim: Java 21. Maven kurulumu gerekmez; Maven Wrapper projededir.
+
+```bash
+./mvnw test
+./mvnw clean package
+```
+
+Test profili H2'yi PostgreSQL uyumluluk modunda kullanır. Üretim ve Kubernetes çalışma zamanı PostgreSQL kullanır.
+
+## Docker ile çalıştırma
+
+Önce uygulamayı paketleyip image oluşturun:
+
+```bash
+./mvnw clean package
+docker build -f src/main/docker/Dockerfile.jvm -t smart-model-catalog-service:local .
+```
+
+PostgreSQL ve uygulamayı çalıştırın:
+
+```bash
+docker network create smart-model-catalog
+
+docker run -d --name smart-model-postgres \
+  --network smart-model-catalog \
+  -e POSTGRES_DB=smartcatalog \
+  -e POSTGRES_USER=smartcatalog \
+  -e POSTGRES_PASSWORD=smartcatalog \
+  postgres:17-alpine
+
+docker run -d --name smart-model-catalog \
+  --network smart-model-catalog \
+  -p 8080:8080 \
+  -p 9000:9000 \
+  -e DB_JDBC_URL=jdbc:postgresql://smart-model-postgres:5432/smartcatalog \
+  -e DB_USERNAME=smartcatalog \
+  -e DB_PASSWORD=smartcatalog \
+  smart-model-catalog-service:local
+```
+
+Hazırlık ve sağlık kontrolleri:
+
+```bash
+curl --fail http://localhost:8080/q/health/ready
+grpcurl -plaintext localhost:9000 list
+```
+
+## gRPC örnekleri
+
+Reflection açıktır; `grpcurl` için ayrıca descriptor dosyası gerekmez.
+
+Model oluşturma:
+
+```bash
+grpcurl -plaintext \
+  -d '{"identifier":"test-sensor","name":"Test Sensor","type":"DEVICE","category":"SENSOR"}' \
+  localhost:9000 smartcatalog.v1.SmartModelService/CreateSmartModel
+```
+
+Model getirme:
+
+```bash
+grpcurl -plaintext \
+  -d '{"identifier":"test-sensor"}' \
+  localhost:9000 smartcatalog.v1.SmartModelService/GetSmartModel
+```
+
+Model arama:
+
+```bash
+grpcurl -plaintext \
+  -d '{"type":"DEVICE","category":"SENSOR"}' \
+  localhost:9000 smartcatalog.v1.SmartModelService/SearchSmartModels
+```
+
+Feature oluşturma:
+
+```bash
+grpcurl -plaintext \
+  -d '{"identifier":"read-value","smartModelIdentifier":"test-sensor","name":"Read Value","type":"QUERY","category":"SENSOR"}' \
+  localhost:9000 smartcatalog.v1.SmartFeatureService/CreateSmartFeature
+```
+
+Feature arama:
+
+```bash
+grpcurl -plaintext \
+  -d '{"smartModelIdentifier":"test-sensor"}' \
+  localhost:9000 smartcatalog.v1.SmartFeatureService/SearchSmartFeatures
+```
+
+## Kubernetes / Minikube
+
+Image'i Minikube içine yükleyip manifesti uygulayın:
+
+```bash
+minikube start
+minikube image load smart-model-catalog-service:local
+kubectl apply -f k8s/catalog.yaml
+kubectl rollout status statefulset/postgres
+kubectl rollout status deployment/smart-model-catalog
+```
+
+Servisi yerel makineye yönlendirin:
+
+```bash
+kubectl port-forward service/smart-model-catalog 9000:9000 8080:8080
+```
+
+Başka bir terminalde doğrulayın:
+
+```bash
+curl --fail http://localhost:8080/q/health/ready
+grpcurl -plaintext localhost:9000 list
+grpcurl -plaintext -d '{}' \
+  localhost:9000 smartcatalog.v1.SmartModelService/SearchSmartModels
+```
+
+Uygulama ilk başlangıçta kamera, akıllı saat, hava durumu ve film servisi örneklerini feature'larıyla birlikte idempotent biçimde ekler.
+
