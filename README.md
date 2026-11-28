@@ -35,6 +35,14 @@ Gereksinim: Java 21. Maven kurulumu gerekmez; Maven Wrapper projededir.
 
 Test profili H2'yi PostgreSQL uyumluluk modunda kullanır. Üretim ve Kubernetes çalışma zamanı PostgreSQL kullanır.
 
+Test paketi şunları içerir:
+
+- `SmartModelApplicationService` için 6 unit test
+- `SmartFeatureApplicationService` için 7 unit test
+- Uçtan uca gRPC akışları için 6 integration test
+
+Toplam 19 test; model ve feature oluşturma, getirme, arama, doğrulama, duplicate identifier ve bulunamayan kaynak senaryolarını kapsar.
+
 ## Docker ile çalıştırma
 
 Önce uygulamayı paketleyip image oluşturun:
