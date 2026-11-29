@@ -1,0 +1,10 @@
+# Build a small, platform-independent Kubernetes smoke-test image.
+FROM golang:1.24-alpine3.21 AS grpcurl-builder
+RUN CGO_ENABLED=0 go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.3
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates curl jq
+COPY --from=grpcurl-builder /go/bin/grpcurl /usr/local/bin/grpcurl
+COPY k8s/smoke-test.sh /usr/local/bin/smoke-test
+RUN chmod +x /usr/local/bin/smoke-test
+ENTRYPOINT ["/usr/local/bin/smoke-test"]
