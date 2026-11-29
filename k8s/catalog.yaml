@@ -97,6 +97,8 @@ spec:
             - name: grpc
               containerPort: 9000
           env:
+            - name: DB_JDBC_URL
+              value: "jdbc:postgresql://postgres:5432/smartcatalog"
             # The PostgreSQL endpoint is resolved through Kubernetes service discovery.
             - name: DB_USERNAME
               valueFrom:
