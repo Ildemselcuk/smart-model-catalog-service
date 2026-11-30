@@ -8,6 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManagerFactory;
@@ -151,6 +155,86 @@ class CatalogGrpcIntegrationTest {
                 StatusRuntimeException.class,
                 () -> createModel(identifier, "Second Model", "SERVICE", "TEST"));
         assertEquals(Status.Code.ALREADY_EXISTS, error.getStatus().getCode());
+    }
+
+    @Test
+    void rejectsSmartModelFieldsOutsideDatabaseLimits() {
+        StatusRuntimeException longIdentifier = assertThrows(
+                StatusRuntimeException.class,
+                () -> createModel("a".repeat(121), "Valid Name", "DEVICE", "TEST"));
+        assertEquals(Status.Code.INVALID_ARGUMENT, longIdentifier.getStatus().getCode());
+
+        StatusRuntimeException longName = assertThrows(
+                StatusRuntimeException.class,
+                () -> createModel(unique("valid"), "n".repeat(201), "DEVICE", "TEST"));
+        assertEquals(Status.Code.INVALID_ARGUMENT, longName.getStatus().getCode());
+
+        StatusRuntimeException invalidIdentifier = assertThrows(
+                StatusRuntimeException.class,
+                () -> createModel("invalid identifier", "Valid Name", "DEVICE", "TEST"));
+        assertEquals(Status.Code.INVALID_ARGUMENT, invalidIdentifier.getStatus().getCode());
+    }
+
+    @Test
+    void rejectsSmartFeatureFieldsOutsideDatabaseLimits() {
+        String modelIdentifier = unique("validation-model");
+        createModel(modelIdentifier, "Validation Parent", "DEVICE", "TEST");
+
+        StatusRuntimeException longName = assertThrows(
+                StatusRuntimeException.class,
+                () -> featureClient.createSmartFeature(CreateSmartFeatureRequest.newBuilder()
+                        .setIdentifier(unique("feature"))
+                        .setSmartModelIdentifier(modelIdentifier)
+                        .setName("n".repeat(201))
+                        .setType("QUERY")
+                        .setCategory("TEST")
+                        .build()));
+        assertEquals(Status.Code.INVALID_ARGUMENT, longName.getStatus().getCode());
+
+        StatusRuntimeException invalidParentIdentifier = assertThrows(
+                StatusRuntimeException.class,
+                () -> featureClient.createSmartFeature(CreateSmartFeatureRequest.newBuilder()
+                        .setIdentifier(unique("feature"))
+                        .setSmartModelIdentifier("invalid parent id")
+                        .setName("Valid Feature")
+                        .setType("QUERY")
+                        .setCategory("TEST")
+                        .build()));
+        assertEquals(Status.Code.INVALID_ARGUMENT, invalidParentIdentifier.getStatus().getCode());
+    }
+
+    @Test
+    void concurrentSmartModelCreatesProduceOneSuccessAndOneAlreadyExists() throws Exception {
+        String identifier = unique("concurrent-model");
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Status.Code> first = executor.submit(() -> concurrentCreate(start, identifier));
+            Future<Status.Code> second = executor.submit(() -> concurrentCreate(start, identifier));
+            start.countDown();
+
+            List<Status.Code> results = List.of(
+                    first.get(15, TimeUnit.SECONDS),
+                    second.get(15, TimeUnit.SECONDS));
+
+            assertEquals(1, results.stream().filter(Status.Code.OK::equals).count());
+            assertEquals(1, results.stream().filter(Status.Code.ALREADY_EXISTS::equals).count());
+            assertEquals(identifier, modelClient.getSmartModel(GetSmartModelRequest.newBuilder()
+                    .setIdentifier(identifier)
+                    .build()).getModel().getIdentifier());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private Status.Code concurrentCreate(CountDownLatch start, String identifier) throws InterruptedException {
+        start.await(10, TimeUnit.SECONDS);
+        try {
+            createModel(identifier, "Concurrent Model", "DEVICE", "CONCURRENCY");
+            return Status.Code.OK;
+        } catch (StatusRuntimeException exception) {
+            return exception.getStatus().getCode();
+        }
     }
 
     @Test
