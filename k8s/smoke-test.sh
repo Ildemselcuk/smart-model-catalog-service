@@ -83,4 +83,37 @@ grpc smartcatalog.v1.SmartModelService/GetSmartModel "{\"identifier\":\"$MODEL_I
   jq -e --arg id "$FEATURE_ID" 'any(.model.features[]; .identifier == $id)' >/dev/null ||
   fail "SmartModel response does not contain the associated SmartFeature"
 
-log "PASS: readiness, gRPC reflection, model/feature CRUD, searches, and association"
+log "Ensuring pagination smoke-test models exist"
+PAGINATION_CATEGORY="SMOKE_TEST_PAGINATION"
+for suffix in 1 2 3; do
+  pagination_model_id="smoke-k8s-pagination-$suffix"
+  if ! grpc smartcatalog.v1.SmartModelService/GetSmartModel "{\"identifier\":\"$pagination_model_id\"}" >/dev/null 2>&1; then
+    grpc smartcatalog.v1.SmartModelService/CreateSmartModel \
+      "{\"identifier\":\"$pagination_model_id\",\"name\":\"Kubernetes Pagination Model $suffix\",\"type\":\"DEVICE\",\"category\":\"$PAGINATION_CATEGORY\"}" |
+      jq -e --arg id "$pagination_model_id" '.model.identifier == $id' >/dev/null ||
+      fail "Could not create pagination test model $pagination_model_id"
+  fi
+done
+
+log "Checking SmartModel pagination across two pages"
+first_page=$(grpc smartcatalog.v1.SmartModelService/SearchSmartModels \
+  "{\"category\":\"$PAGINATION_CATEGORY\",\"pageSize\":2}")
+first_page_token=$(printf '%s' "$first_page" | jq -r '.nextPageToken // ""')
+[ "$(printf '%s' "$first_page" | jq '.models | length')" -eq 2 ] ||
+  fail "First pagination page should contain exactly two models"
+[ -n "$first_page_token" ] ||
+  fail "First pagination page did not return nextPageToken"
+
+second_page=$(grpc smartcatalog.v1.SmartModelService/SearchSmartModels \
+  "{\"category\":\"$PAGINATION_CATEGORY\",\"pageSize\":2,\"pageToken\":\"$first_page_token\"}")
+[ "$(printf '%s' "$second_page" | jq '.models | length')" -eq 1 ] ||
+  fail "Second pagination page should contain exactly one model"
+[ -z "$(printf '%s' "$second_page" | jq -r '.nextPageToken // ""')" ] ||
+  fail "Final pagination page should not return nextPageToken"
+
+all_page_ids=$(printf '%s\n%s' "$first_page" "$second_page" |
+  jq -s -r '[.[].models[].identifier] | sort | join(" ")')
+[ "$all_page_ids" = "smoke-k8s-pagination-1 smoke-k8s-pagination-2 smoke-k8s-pagination-3" ] ||
+  fail "Pagination did not return the three expected models exactly once"
+
+log "PASS: readiness, gRPC reflection, model/feature CRUD, searches, association, and pagination"
