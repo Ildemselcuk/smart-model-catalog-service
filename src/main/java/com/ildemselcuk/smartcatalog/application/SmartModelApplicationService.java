@@ -11,7 +11,6 @@ import java.util.stream.Collectors;
 import com.ildemselcuk.smartcatalog.domain.SmartFeature;
 import com.ildemselcuk.smartcatalog.domain.SmartModel;
 import com.ildemselcuk.smartcatalog.exception.DuplicateIdentifierException;
-import com.ildemselcuk.smartcatalog.exception.RequestValidationException;
 import com.ildemselcuk.smartcatalog.exception.ResourceNotFoundException;
 import com.ildemselcuk.smartcatalog.persistence.SmartFeatureRepository;
 import com.ildemselcuk.smartcatalog.persistence.SmartModelEntity;
@@ -40,23 +39,29 @@ public class SmartModelApplicationService {
 
     @Transactional
     public SmartModel create(String identifier, String name, String type, String category) {
-        requireValue(identifier, "identifier");
-        requireValue(name, "name");
-        requireValue(type, "type");
-        requireValue(category, "category");
+        CreateOperationSupport.requireIdentifier(identifier, "identifier");
+        CreateOperationSupport.requireText(name, "name", 200);
+        CreateOperationSupport.requireText(type, "type", 80);
+        CreateOperationSupport.requireText(category, "category", 80);
 
         if (modelRepository.findByIdOptional(identifier).isPresent()) {
             throw new DuplicateIdentifierException("Smart Model", identifier);
         }
 
         SmartModelEntity entity = new SmartModelEntity(identifier, name, type, category);
-        modelRepository.persist(entity);
+        CreateOperationSupport.persistAndFlush(
+                () -> modelRepository.persistAndFlush(entity),
+                "Smart Model",
+                identifier);
         return toDomain(entity, List.of());
     }
 
     @Transactional
     public SmartModel get(String identifier) {
-        requireValue(identifier, "identifier");
+        if (identifier == null || identifier.isBlank()) {
+            throw new com.ildemselcuk.smartcatalog.exception.RequestValidationException(
+                    "identifier is required");
+        }
         SmartModelEntity entity = modelRepository.findByIdOptional(identifier)
                 .orElseThrow(() -> new ResourceNotFoundException("Smart Model", identifier));
         return withFeatures(entity);
@@ -146,19 +151,14 @@ public class SmartModelApplicationService {
             }
             return offset;
         } catch (IllegalArgumentException exception) {
-            throw new RequestValidationException("page_token is invalid");
+            throw new com.ildemselcuk.smartcatalog.exception.RequestValidationException(
+                    "page_token is invalid");
         }
     }
 
     private static String encodePageToken(int offset) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(Integer.toString(offset).getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static void requireValue(String value, String field) {
-        if (value == null || value.isBlank()) {
-            throw new RequestValidationException(field + " is required");
-        }
     }
 
     private static String emptyToNull(String value) {
