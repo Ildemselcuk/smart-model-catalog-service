@@ -98,7 +98,7 @@ done
 log "Checking SmartModel pagination across two pages"
 first_page=$(grpc smartcatalog.v1.SmartModelService/SearchSmartModels \
   "{\"category\":\"$PAGINATION_CATEGORY\",\"pageSize\":2}")
-first_page_token=$(printf '%s' "$first_page" | jq -r '.nextPageToken // ""')
+first_page_token=$(printf '%s' "$first_page" | jq -r '.next_page_token // ""')
 [ "$(printf '%s' "$first_page" | jq '.models | length')" -eq 2 ] ||
   fail "First pagination page should contain exactly two models"
 [ -n "$first_page_token" ] ||
@@ -108,7 +108,7 @@ second_page=$(grpc smartcatalog.v1.SmartModelService/SearchSmartModels \
   "{\"category\":\"$PAGINATION_CATEGORY\",\"pageSize\":2,\"pageToken\":\"$first_page_token\"}")
 [ "$(printf '%s' "$second_page" | jq '.models | length')" -eq 1 ] ||
   fail "Second pagination page should contain exactly one model"
-[ -z "$(printf '%s' "$second_page" | jq -r '.nextPageToken // ""')" ] ||
+[ -z "$(printf '%s' "$second_page" | jq -r '.next_page_token // ""')" ] ||
   fail "Final pagination page should not return nextPageToken"
 
 all_page_ids=$(printf '%s\n%s' "$first_page" "$second_page" |
