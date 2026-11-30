@@ -169,6 +169,16 @@ class CatalogGrpcIntegrationTest {
                 () -> createModel(unique("valid"), "n".repeat(201), "DEVICE", "TEST"));
         assertEquals(Status.Code.INVALID_ARGUMENT, longName.getStatus().getCode());
 
+        StatusRuntimeException longType = assertThrows(
+                StatusRuntimeException.class,
+                () -> createModel(unique("valid"), "Valid Name", "t".repeat(81), "TEST"));
+        assertEquals(Status.Code.INVALID_ARGUMENT, longType.getStatus().getCode());
+
+        StatusRuntimeException longCategory = assertThrows(
+                StatusRuntimeException.class,
+                () -> createModel(unique("valid"), "Valid Name", "DEVICE", "c".repeat(81)));
+        assertEquals(Status.Code.INVALID_ARGUMENT, longCategory.getStatus().getCode());
+
         StatusRuntimeException invalidIdentifier = assertThrows(
                 StatusRuntimeException.class,
                 () -> createModel("invalid identifier", "Valid Name", "DEVICE", "TEST"));
@@ -190,6 +200,39 @@ class CatalogGrpcIntegrationTest {
                         .setCategory("TEST")
                         .build()));
         assertEquals(Status.Code.INVALID_ARGUMENT, longName.getStatus().getCode());
+
+        StatusRuntimeException longIdentifier = assertThrows(
+                StatusRuntimeException.class,
+                () -> featureClient.createSmartFeature(CreateSmartFeatureRequest.newBuilder()
+                        .setIdentifier("f".repeat(121))
+                        .setSmartModelIdentifier(modelIdentifier)
+                        .setName("Valid Feature")
+                        .setType("QUERY")
+                        .setCategory("TEST")
+                        .build()));
+        assertEquals(Status.Code.INVALID_ARGUMENT, longIdentifier.getStatus().getCode());
+
+        StatusRuntimeException longType = assertThrows(
+                StatusRuntimeException.class,
+                () -> featureClient.createSmartFeature(CreateSmartFeatureRequest.newBuilder()
+                        .setIdentifier(unique("feature"))
+                        .setSmartModelIdentifier(modelIdentifier)
+                        .setName("Valid Feature")
+                        .setType("t".repeat(81))
+                        .setCategory("TEST")
+                        .build()));
+        assertEquals(Status.Code.INVALID_ARGUMENT, longType.getStatus().getCode());
+
+        StatusRuntimeException longCategory = assertThrows(
+                StatusRuntimeException.class,
+                () -> featureClient.createSmartFeature(CreateSmartFeatureRequest.newBuilder()
+                        .setIdentifier(unique("feature"))
+                        .setSmartModelIdentifier(modelIdentifier)
+                        .setName("Valid Feature")
+                        .setType("QUERY")
+                        .setCategory("c".repeat(81))
+                        .build()));
+        assertEquals(Status.Code.INVALID_ARGUMENT, longCategory.getStatus().getCode());
 
         StatusRuntimeException invalidParentIdentifier = assertThrows(
                 StatusRuntimeException.class,
