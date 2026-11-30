@@ -2,6 +2,8 @@ package com.ildemselcuk.smartcatalog.application;
 
 import static com.ildemselcuk.smartcatalog.mapper.CatalogMapper.toDomain;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -21,6 +23,9 @@ import jakarta.transaction.Transactional;
 
 @ApplicationScoped
 public class SmartModelApplicationService {
+
+    private static final int DEFAULT_PAGE_SIZE = 20;
+    private static final int MAX_PAGE_SIZE = 100;
 
     private final SmartModelRepository modelRepository;
     private final SmartFeatureRepository featureRepository;
@@ -59,14 +64,35 @@ public class SmartModelApplicationService {
 
     @Transactional
     public List<SmartModel> search(String identifier, String name, String type, String category) {
-        List<SmartModelEntity> models = modelRepository.search(
+        return searchPage(identifier, name, type, category, DEFAULT_PAGE_SIZE, "").models();
+    }
+
+    @Transactional
+    public SmartModelSearchPage searchPage(
+            String identifier,
+            String name,
+            String type,
+            String category,
+            int requestedPageSize,
+            String pageToken) {
+        int pageSize = normalizePageSize(requestedPageSize);
+        int offset = decodePageToken(pageToken);
+
+        List<SmartModelEntity> page = modelRepository.search(
                 emptyToNull(identifier),
                 emptyToNull(name),
                 emptyToNull(type),
-                emptyToNull(category));
+                emptyToNull(category),
+                offset,
+                pageSize + 1);
+
+        boolean hasNextPage = page.size() > pageSize;
+        List<SmartModelEntity> models = hasNextPage
+                ? page.subList(0, pageSize)
+                : page;
 
         if (models.isEmpty()) {
-            return List.of();
+            return new SmartModelSearchPage(List.of(), "");
         }
 
         List<String> modelIdentifiers = models.stream()
@@ -79,11 +105,17 @@ public class SmartModelApplicationService {
                 .map(com.ildemselcuk.smartcatalog.mapper.CatalogMapper::toDomain)
                 .collect(Collectors.groupingBy(SmartFeature::smartModelIdentifier));
 
-        return models.stream()
+        List<SmartModel> results = models.stream()
                 .map(model -> toDomain(
                         model,
                         featuresByModelIdentifier.getOrDefault(model.getIdentifier(), List.of())))
                 .toList();
+
+        String nextPageToken = hasNextPage
+                ? encodePageToken(offset + pageSize)
+                : "";
+
+        return new SmartModelSearchPage(results, nextPageToken);
     }
 
     private SmartModel withFeatures(SmartModelEntity entity) {
@@ -92,6 +124,35 @@ public class SmartModelApplicationService {
                 .map(com.ildemselcuk.smartcatalog.mapper.CatalogMapper::toDomain)
                 .toList();
         return toDomain(entity, features);
+    }
+
+    private static int normalizePageSize(int requestedPageSize) {
+        if (requestedPageSize <= 0) {
+            return DEFAULT_PAGE_SIZE;
+        }
+        return Math.min(requestedPageSize, MAX_PAGE_SIZE);
+    }
+
+    private static int decodePageToken(String pageToken) {
+        if (pageToken == null || pageToken.isBlank()) {
+            return 0;
+        }
+        try {
+            int offset = Integer.parseInt(new String(
+                    Base64.getUrlDecoder().decode(pageToken),
+                    StandardCharsets.UTF_8));
+            if (offset < 0) {
+                throw new IllegalArgumentException("Negative offset");
+            }
+            return offset;
+        } catch (IllegalArgumentException exception) {
+            throw new RequestValidationException("page_token is invalid");
+        }
+    }
+
+    private static String encodePageToken(int offset) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(Integer.toString(offset).getBytes(StandardCharsets.UTF_8));
     }
 
     private static void requireValue(String value, String field) {

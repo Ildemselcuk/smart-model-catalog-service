@@ -17,7 +17,9 @@ public class SmartModelRepository implements PanacheRepositoryBase<SmartModelEnt
             String identifier,
             String name,
             String type,
-            String category) {
+            String category,
+            int offset,
+            int limit) {
         List<String> clauses = new ArrayList<>();
         Map<String, Object> parameters = new HashMap<>();
 
@@ -27,9 +29,13 @@ public class SmartModelRepository implements PanacheRepositoryBase<SmartModelEnt
         addFilter(clauses, parameters, "category", category);
 
         if (clauses.isEmpty()) {
-            return listAll(Sort.by("identifier"));
+            return findAll(Sort.by("identifier"))
+                    .range(offset, offset + limit - 1)
+                    .list();
         }
-        return find(String.join(" and ", clauses), Sort.by("identifier"), parameters).list();
+        return find(String.join(" and ", clauses), Sort.by("identifier"), parameters)
+                .range(offset, offset + limit - 1)
+                .list();
     }
 
     private static void addFilter(
@@ -43,4 +49,3 @@ public class SmartModelRepository implements PanacheRepositoryBase<SmartModelEnt
         }
     }
 }
-

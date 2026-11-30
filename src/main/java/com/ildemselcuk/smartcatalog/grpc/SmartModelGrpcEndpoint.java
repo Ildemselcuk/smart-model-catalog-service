@@ -47,16 +47,19 @@ public class SmartModelGrpcEndpoint extends SmartModelServiceGrpc.SmartModelServ
     public void searchSmartModels(
             SearchSmartModelsRequest request,
             StreamObserver<SearchSmartModelsResponse> responseObserver) {
-        GrpcResponseHandler.complete(responseObserver, () -> SearchSmartModelsResponse.newBuilder()
-                .addAllModels(service.search(
-                                request.getIdentifier(),
-                                request.getName(),
-                                request.getType(),
-                                request.getCategory())
-                        .stream()
-                        .map(CatalogMapper::toMessage)
-                        .toList())
-                .build());
+        GrpcResponseHandler.complete(responseObserver, () -> {
+            var page = service.searchPage(
+                    request.getIdentifier(),
+                    request.getName(),
+                    request.getType(),
+                    request.getCategory(),
+                    request.getPageSize(),
+                    request.getPageToken());
+
+            return SearchSmartModelsResponse.newBuilder()
+                    .addAllModels(page.models().stream().map(CatalogMapper::toMessage).toList())
+                    .setNextPageToken(page.nextPageToken())
+                    .build();
+        });
     }
 }
-

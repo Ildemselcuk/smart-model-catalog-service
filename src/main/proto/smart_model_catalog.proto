@@ -50,6 +50,8 @@ message SearchSmartModelsRequest {
   string name = 2;
   string type = 3;
   string category = 4;
+  int32 page_size = 5;
+  string page_token = 6;
 }
 
 message SmartModelResponse {
@@ -58,6 +60,7 @@ message SmartModelResponse {
 
 message SearchSmartModelsResponse {
   repeated SmartModelMessage models = 1;
+  string next_page_token = 2;
 }
 
 message CreateSmartFeatureRequest {
@@ -87,4 +90,3 @@ message SmartFeatureResponse {
 message SearchSmartFeaturesResponse {
   repeated SmartFeatureMessage features = 1;
 }
-
