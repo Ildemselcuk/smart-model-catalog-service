@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.UUID;
 
 import jakarta.inject.Inject;
@@ -23,12 +24,22 @@ import io.quarkus.test.junit.QuarkusTest;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 
+import com.ildemselcuk.smartcatalog.persistence.SmartFeatureRepository;
+import com.ildemselcuk.smartcatalog.persistence.SmartModelEntity;
+import com.ildemselcuk.smartcatalog.persistence.SmartModelRepository;
+
 @QuarkusTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class CatalogGrpcIntegrationTest {
 
     @Inject
     EntityManagerFactory entityManagerFactory;
+
+    @Inject
+    SmartModelRepository modelRepository;
+
+    @Inject
+    SmartFeatureRepository featureRepository;
 
     private ManagedChannel channel;
     private SmartModelServiceGrpc.SmartModelServiceBlockingStub modelClient;
@@ -160,19 +171,27 @@ class CatalogGrpcIntegrationTest {
         }
 
         Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-        statistics.clear();
 
+        // Reproduce the previous implementation: one model query plus one feature query per model.
+        statistics.clear();
+        List<SmartModelEntity> previousModels = modelRepository.search(null, null, null, "N_PLUS_ONE");
+        previousModels.forEach(model ->
+                featureRepository.listByModelIdentifier(model.getIdentifier()));
+        long previousNPlusOneStatementCount = statistics.getPrepareStatementCount();
+
+        // Measure the optimized gRPC search independently.
+        statistics.clear();
         SearchSmartModelsResponse response = modelClient.searchSmartModels(
                 SearchSmartModelsRequest.newBuilder()
                         .setCategory("N_PLUS_ONE")
                         .build());
-
         long actualSqlStatements = statistics.getPrepareStatementCount();
-        long previousNPlusOneStatementCount = 1L + response.getModelsCount();
 
         assertEquals(102, response.getModelsCount());
+        assertEquals(103L, previousNPlusOneStatementCount,
+                "Previous implementation should execute one model query plus 102 feature queries");
         assertEquals(2L, actualSqlStatements,
-                "Search must execute one model query and one batched feature query");
+                "Optimized search must execute one model query and one batched feature query");
         assertEquals(102, response.getModelsList().stream()
                 .mapToInt(model -> model.getFeaturesCount())
                 .sum());
