@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.UUID;
+
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManagerFactory;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterAll;
@@ -17,10 +20,15 @@ import io.grpc.ManagedChannelBuilder;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.quarkus.test.junit.QuarkusTest;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 
 @QuarkusTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class CatalogGrpcIntegrationTest {
+
+    @Inject
+    EntityManagerFactory entityManagerFactory;
 
     private ManagedChannel channel;
     private SmartModelServiceGrpc.SmartModelServiceBlockingStub modelClient;
@@ -135,6 +143,45 @@ class CatalogGrpcIntegrationTest {
                 StatusRuntimeException.class,
                 () -> featureClient.createSmartFeature(request));
         assertEquals(Status.Code.NOT_FOUND, error.getStatus().getCode());
+    }
+
+    @Test
+    void searchesModelsAndLoadsAllFeaturesUsingTwoSqlStatements() {
+        for (int i = 0; i < 100; i++) {
+            String modelIdentifier = unique("n-plus-one-model");
+            createModel(modelIdentifier, "N+1 Test Model " + i, "DEVICE", "N_PLUS_ONE");
+            featureClient.createSmartFeature(CreateSmartFeatureRequest.newBuilder()
+                    .setIdentifier(unique("n-plus-one-feature"))
+                    .setSmartModelIdentifier(modelIdentifier)
+                    .setName("N+1 Test Feature " + i)
+                    .setType("QUERY")
+                    .setCategory("N_PLUS_ONE")
+                    .build());
+        }
+
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.clear();
+
+        SearchSmartModelsResponse response = modelClient.searchSmartModels(
+                SearchSmartModelsRequest.newBuilder()
+                        .setCategory("N_PLUS_ONE")
+                        .build());
+
+        long actualSqlStatements = statistics.getPrepareStatementCount();
+        long previousNPlusOneStatementCount = 1L + response.getModelsCount();
+
+        assertEquals(100, response.getModelsCount());
+        assertEquals(2L, actualSqlStatements,
+                "Search must execute one model query and one batched feature query");
+        assertEquals(100, response.getModelsList().stream()
+                .mapToInt(model -> model.getFeaturesCount())
+                .sum());
+
+        System.out.printf(
+                "N+1 query verification: models=%d, previous-query-count=%d, optimized-query-count=%d%n",
+                response.getModelsCount(),
+                previousNPlusOneStatementCount,
+                actualSqlStatements);
     }
 
     @Test
