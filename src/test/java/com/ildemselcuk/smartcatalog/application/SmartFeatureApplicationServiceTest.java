@@ -50,7 +50,7 @@ class SmartFeatureApplicationServiceTest {
                 "snapshot", "camera", "Take Snapshot", "COMMAND", "IMAGE");
 
         ArgumentCaptor<SmartFeatureEntity> entity = ArgumentCaptor.forClass(SmartFeatureEntity.class);
-        verify(featureRepository).persist(entity.capture());
+        verify(featureRepository).persistAndFlush(entity.capture());
         assertEquals("snapshot", entity.getValue().getIdentifier());
         assertEquals("camera", entity.getValue().getSmartModelIdentifier());
         assertEquals("snapshot", result.identifier());

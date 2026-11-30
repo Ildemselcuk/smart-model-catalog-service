@@ -6,7 +6,6 @@ import java.util.List;
 
 import com.ildemselcuk.smartcatalog.domain.SmartFeature;
 import com.ildemselcuk.smartcatalog.exception.DuplicateIdentifierException;
-import com.ildemselcuk.smartcatalog.exception.RequestValidationException;
 import com.ildemselcuk.smartcatalog.exception.ResourceNotFoundException;
 import com.ildemselcuk.smartcatalog.persistence.SmartFeatureEntity;
 import com.ildemselcuk.smartcatalog.persistence.SmartFeatureRepository;
@@ -37,11 +36,11 @@ public class SmartFeatureApplicationService {
             String name,
             String type,
             String category) {
-        requireValue(identifier, "identifier");
-        requireValue(smartModelIdentifier, "smart_model_identifier");
-        requireValue(name, "name");
-        requireValue(type, "type");
-        requireValue(category, "category");
+        CreateOperationSupport.requireIdentifier(identifier, "identifier");
+        CreateOperationSupport.requireIdentifier(smartModelIdentifier, "smart_model_identifier");
+        CreateOperationSupport.requireText(name, "name", 200);
+        CreateOperationSupport.requireText(type, "type", 80);
+        CreateOperationSupport.requireText(category, "category", 80);
 
         if (modelRepository.findByIdOptional(smartModelIdentifier).isEmpty()) {
             throw new ResourceNotFoundException("Smart Model", smartModelIdentifier);
@@ -56,13 +55,19 @@ public class SmartFeatureApplicationService {
                 name,
                 type,
                 category);
-        featureRepository.persist(entity);
+        CreateOperationSupport.persistAndFlush(
+                () -> featureRepository.persistAndFlush(entity),
+                "Smart Feature",
+                identifier);
         return toDomain(entity);
     }
 
     @Transactional
     public SmartFeature get(String identifier) {
-        requireValue(identifier, "identifier");
+        if (identifier == null || identifier.isBlank()) {
+            throw new com.ildemselcuk.smartcatalog.exception.RequestValidationException(
+                    "identifier is required");
+        }
         return featureRepository.findByIdOptional(identifier)
                 .map(com.ildemselcuk.smartcatalog.mapper.CatalogMapper::toDomain)
                 .orElseThrow(() -> new ResourceNotFoundException("Smart Feature", identifier));
@@ -86,14 +91,7 @@ public class SmartFeatureApplicationService {
                 .toList();
     }
 
-    private static void requireValue(String value, String field) {
-        if (value == null || value.isBlank()) {
-            throw new RequestValidationException(field + " is required");
-        }
-    }
-
     private static String emptyToNull(String value) {
         return value == null || value.isBlank() ? null : value;
     }
 }
-
