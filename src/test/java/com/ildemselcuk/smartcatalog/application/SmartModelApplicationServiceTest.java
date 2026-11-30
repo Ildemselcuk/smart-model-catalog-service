@@ -98,7 +98,7 @@ class SmartModelApplicationServiceTest {
 
     @Test
     void searchesAndLoadsFeaturesInOneBatch() {
-        when(modelRepository.search(null, "Camera", null, "CAMERA"))
+        when(modelRepository.search(null, "Camera", null, "CAMERA", 0, 21))
                 .thenReturn(List.of(model("camera"), model("door")));
         when(featureRepository.listByModelIdentifiers(List.of("camera", "door")))
                 .thenReturn(List.of(
@@ -107,7 +107,7 @@ class SmartModelApplicationServiceTest {
 
         List<SmartModel> result = service.search(" ", "Camera", "", "CAMERA");
 
-        verify(modelRepository).search(null, "Camera", null, "CAMERA");
+        verify(modelRepository).search(null, "Camera", null, "CAMERA", 0, 21);
         verify(featureRepository).listByModelIdentifiers(List.of("camera", "door"));
         verify(featureRepository, never()).listByModelIdentifier(anyString());
         assertEquals(List.of("camera", "door"),
@@ -120,7 +120,7 @@ class SmartModelApplicationServiceTest {
 
     @Test
     void returnsEmptyResultWithoutQueryingFeaturesWhenNoModelsMatch() {
-        when(modelRepository.search("missing", null, null, null)).thenReturn(List.of());
+        when(modelRepository.search("missing", null, null, null, 0, 21)).thenReturn(List.of());
 
         List<SmartModel> result = service.search("missing", null, null, null);
 

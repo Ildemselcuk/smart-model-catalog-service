@@ -1,16 +1,19 @@
 package com.ildemselcuk.smartcatalog.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManagerFactory;
-import java.util.concurrent.TimeUnit;
 
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -21,8 +24,6 @@ import io.grpc.ManagedChannelBuilder;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.quarkus.test.junit.QuarkusTest;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 
 import com.ildemselcuk.smartcatalog.persistence.SmartFeatureRepository;
 import com.ildemselcuk.smartcatalog.persistence.SmartModelEntity;
@@ -78,6 +79,67 @@ class CatalogGrpcIntegrationTest {
         assertTrue(search.getModelsList().stream()
                 .map(SmartModelMessage::getIdentifier)
                 .anyMatch(identifier::equals));
+    }
+
+    @Test
+    void paginatesSmartModelSearchAndReturnsNextPageToken() {
+        String category = unique("PAGINATION");
+        String prefix = unique("pagination-model");
+        for (int i = 0; i < 5; i++) {
+            createModel(prefix + "-" + i, "Pagination Model " + i, "DEVICE", category);
+        }
+
+        SearchSmartModelsResponse firstPage = modelClient.searchSmartModels(
+                SearchSmartModelsRequest.newBuilder()
+                        .setCategory(category)
+                        .setPageSize(2)
+                        .build());
+
+        assertEquals(2, firstPage.getModelsCount());
+        assertFalse(firstPage.getNextPageToken().isBlank());
+
+        SearchSmartModelsResponse secondPage = modelClient.searchSmartModels(
+                SearchSmartModelsRequest.newBuilder()
+                        .setCategory(category)
+                        .setPageSize(2)
+                        .setPageToken(firstPage.getNextPageToken())
+                        .build());
+
+        assertEquals(2, secondPage.getModelsCount());
+        assertFalse(secondPage.getNextPageToken().isBlank());
+
+        SearchSmartModelsResponse thirdPage = modelClient.searchSmartModels(
+                SearchSmartModelsRequest.newBuilder()
+                        .setCategory(category)
+                        .setPageSize(2)
+                        .setPageToken(secondPage.getNextPageToken())
+                        .build());
+
+        assertEquals(1, thirdPage.getModelsCount());
+        assertTrue(thirdPage.getNextPageToken().isBlank());
+
+        List<String> identifiers = java.util.stream.Stream.of(
+                        firstPage.getModelsList(),
+                        secondPage.getModelsList(),
+                        thirdPage.getModelsList())
+                .flatMap(List::stream)
+                .map(SmartModelMessage::getIdentifier)
+                .toList();
+
+        assertEquals(5, identifiers.size());
+        assertEquals(5, identifiers.stream().distinct().count());
+        assertEquals(identifiers.stream().sorted().toList(), identifiers);
+    }
+
+    @Test
+    void rejectsInvalidSmartModelPageToken() {
+        StatusRuntimeException error = assertThrows(
+                StatusRuntimeException.class,
+                () -> modelClient.searchSmartModels(SearchSmartModelsRequest.newBuilder()
+                        .setPageToken("not-a-valid-token")
+                        .build()));
+
+        assertEquals(Status.Code.INVALID_ARGUMENT, error.getStatus().getCode());
     }
 
     @Test
@@ -158,7 +220,7 @@ class CatalogGrpcIntegrationTest {
 
     @Test
     void searchesModelsAndLoadsAllFeaturesUsingTwoSqlStatements() {
-        for (int i = 0; i < 102; i++) {
+        for (int i = 0; i < 100; i++) {
             String modelIdentifier = unique("n-plus-one-model");
             createModel(modelIdentifier, "N+1 Test Model " + i, "DEVICE", "N_PLUS_ONE");
             featureClient.createSmartFeature(CreateSmartFeatureRequest.newBuilder()
@@ -174,27 +236,30 @@ class CatalogGrpcIntegrationTest {
 
         // Reproduce the previous implementation: one model query plus one feature query per model.
         statistics.clear();
-        List<SmartModelEntity> previousModels = modelRepository.search(null, null, null, "N_PLUS_ONE");
+        List<SmartModelEntity> previousModels = modelRepository.search(
+                null, null, null, "N_PLUS_ONE", 0, 100);
         previousModels.forEach(model ->
                 featureRepository.listByModelIdentifier(model.getIdentifier()));
         long previousNPlusOneStatementCount = statistics.getPrepareStatementCount();
 
-        // Measure the optimized gRPC search independently.
+        // Measure the optimized first page independently.
         statistics.clear();
         SearchSmartModelsResponse response = modelClient.searchSmartModels(
                 SearchSmartModelsRequest.newBuilder()
                         .setCategory("N_PLUS_ONE")
+                        .setPageSize(100)
                         .build());
         long actualSqlStatements = statistics.getPrepareStatementCount();
 
-        assertEquals(102, response.getModelsCount());
-        assertEquals(103L, previousNPlusOneStatementCount,
-                "Previous implementation should execute one model query plus 102 feature queries");
+        assertEquals(100, response.getModelsCount());
+        assertEquals(101L, previousNPlusOneStatementCount,
+                "Previous implementation should execute one model query plus 100 feature queries");
         assertEquals(2L, actualSqlStatements,
                 "Optimized search must execute one model query and one batched feature query");
-        assertEquals(102, response.getModelsList().stream()
+        assertEquals(100, response.getModelsList().stream()
                 .mapToInt(model -> model.getFeaturesCount())
                 .sum());
+        assertTrue(response.getNextPageToken().isBlank());
 
         System.out.printf(
                 "N+1 query verification: models=%d, previous-query-count=%d, optimized-query-count=%d%n",
@@ -210,6 +275,7 @@ class CatalogGrpcIntegrationTest {
                 .build());
 
         assertTrue(response.getModelsList().isEmpty());
+        assertTrue(response.getNextPageToken().isBlank());
     }
 
     private SmartModelResponse createModel(
@@ -229,4 +295,3 @@ class CatalogGrpcIntegrationTest {
         return prefix + "-" + UUID.randomUUID();
     }
 }
-
