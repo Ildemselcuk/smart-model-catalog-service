@@ -3,6 +3,8 @@ package com.ildemselcuk.smartcatalog.application;
 import static com.ildemselcuk.smartcatalog.mapper.CatalogMapper.toDomain;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import com.ildemselcuk.smartcatalog.domain.SmartFeature;
 import com.ildemselcuk.smartcatalog.domain.SmartModel;
@@ -57,13 +59,30 @@ public class SmartModelApplicationService {
 
     @Transactional
     public List<SmartModel> search(String identifier, String name, String type, String category) {
-        return modelRepository.search(
-                        emptyToNull(identifier),
-                        emptyToNull(name),
-                        emptyToNull(type),
-                        emptyToNull(category))
+        List<SmartModelEntity> models = modelRepository.search(
+                emptyToNull(identifier),
+                emptyToNull(name),
+                emptyToNull(type),
+                emptyToNull(category));
+
+        if (models.isEmpty()) {
+            return List.of();
+        }
+
+        List<String> modelIdentifiers = models.stream()
+                .map(SmartModelEntity::getIdentifier)
+                .toList();
+
+        Map<String, List<SmartFeature>> featuresByModelIdentifier = featureRepository
+                .listByModelIdentifiers(modelIdentifiers)
                 .stream()
-                .map(this::withFeatures)
+                .map(com.ildemselcuk.smartcatalog.mapper.CatalogMapper::toDomain)
+                .collect(Collectors.groupingBy(SmartFeature::smartModelIdentifier));
+
+        return models.stream()
+                .map(model -> toDomain(
+                        model,
+                        featuresByModelIdentifier.getOrDefault(model.getIdentifier(), List.of())))
                 .toList();
     }
 
@@ -85,4 +104,3 @@ public class SmartModelApplicationService {
         return value == null || value.isBlank() ? null : value;
     }
 }
-
