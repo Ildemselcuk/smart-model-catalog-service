@@ -17,6 +17,13 @@ public class SmartFeatureRepository implements PanacheRepositoryBase<SmartFeatur
         return list("smartModelIdentifier", Sort.by("identifier"), smartModelIdentifier);
     }
 
+    public List<SmartFeatureEntity> listByModelIdentifiers(List<String> smartModelIdentifiers) {
+        if (smartModelIdentifiers.isEmpty()) {
+            return List.of();
+        }
+        return find("smartModelIdentifier in ?1", Sort.by("identifier"), smartModelIdentifiers).list();
+    }
+
     public List<SmartFeatureEntity> search(
             String smartModelIdentifier,
             String identifier,
@@ -49,4 +56,3 @@ public class SmartFeatureRepository implements PanacheRepositoryBase<SmartFeatur
         }
     }
 }
-
