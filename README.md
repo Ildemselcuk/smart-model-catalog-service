@@ -17,12 +17,12 @@ Quarkus ve gRPC ile geliştirilmiş, Smart Model ve bunlara bağlı Smart Featur
 |---|---|---|
 | `SmartModelService` | `CreateSmartModel` | Oluşturulan Smart Model |
 | `SmartModelService` | `GetSmartModel` | Model ve bağlı feature'lar |
-| `SmartModelService` | `SearchSmartModels` | Filtrelerle eşleşen modeller |
+| `SmartModelService` | `SearchSmartModels` | Filtrelerle eşleşen modeller (sayfalı) |
 | `SmartFeatureService` | `CreateSmartFeature` | Oluşturulan Smart Feature |
 | `SmartFeatureService` | `GetSmartFeature` | Identifier ile feature |
 | `SmartFeatureService` | `SearchSmartFeatures` | Filtrelerle eşleşen feature'lar |
 
-Arama alanları `identifier`, `name`, `type` ve `category` değerlerini exact-match olarak kullanır. Feature araması ayrıca `smart_model_identifier` kabul eder. Filtre verilmezse bütün kayıtlar döner.
+Arama alanları `identifier`, `name`, `type` ve `category` değerlerini exact-match olarak kullanır. Feature araması ayrıca `smart_model_identifier` kabul eder. Filtre verilmezse bütün kayıtlar eşleşir. Smart Model araması `page_size` ve `page_token` ile sayfalanır: varsayılan sayfa boyutu 20, izin verilen en yüksek değer 100'dür. Yanıttaki `next_page_token`, sonraki sayfayı almak için aynı filtreler ve `page_size` ile tekrar gönderilir; boş token başka sayfa olmadığını belirtir.
 
 ## Test ve build
 
@@ -37,11 +37,11 @@ Test profili H2'yi PostgreSQL uyumluluk modunda kullanır. Üretim ve Kubernetes
 
 Test paketi şunları içerir:
 
-- `SmartModelApplicationService` için 6 unit test
+- `SmartModelApplicationService` için 7 unit test
 - `SmartFeatureApplicationService` için 7 unit test
-- Uçtan uca gRPC akışları için 6 integration test
+- Uçtan uca gRPC akışları için 9 integration test
 
-Toplam 19 test; model ve feature oluşturma, getirme, arama, doğrulama, duplicate identifier ve bulunamayan kaynak senaryolarını kapsar.
+Toplam 23 test; model ve feature oluşturma, getirme, arama, sayfalama, geçersiz sayfa token'ı, doğrulama, duplicate identifier ve bulunamayan kaynak senaryolarını kapsar.
 
 ## Docker ile çalıştırma
 
@@ -105,7 +105,15 @@ Model arama:
 
 ```bash
 grpcurl -plaintext \
-  -d '{"type":"DEVICE","category":"SENSOR"}' \
+  -d '{"type":"DEVICE","category":"SENSOR","pageSize":20}' \
+  localhost:9000 smartcatalog.v1.SmartModelService/SearchSmartModels
+```
+
+Yanıtta `nextPageToken` doluysa sonraki sayfayı almak için token'ı aynı arama isteğine ekleyin:
+
+```bash
+grpcurl -plaintext \
+  -d '{"type":"DEVICE","category":"SENSOR","pageSize":20,"pageToken":"NEXT_PAGE_TOKEN"}' \
   localhost:9000 smartcatalog.v1.SmartModelService/SearchSmartModels
 ```
 
