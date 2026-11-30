@@ -83,6 +83,51 @@ grpc smartcatalog.v1.SmartModelService/GetSmartModel "{\"identifier\":\"$MODEL_I
   jq -e --arg id "$FEATURE_ID" 'any(.model.features[]; .identifier == $id)' >/dev/null ||
   fail "SmartModel response does not contain the associated SmartFeature"
 
+log "Checking duplicate identifier and validation responses"
+if grpc smartcatalog.v1.SmartModelService/CreateSmartModel \
+  "{\"identifier\":\"$MODEL_ID\",\"name\":\"Duplicate Smoke Model\",\"type\":\"DEVICE\",\"category\":\"SMOKE_TEST\"}" \
+  > /tmp/duplicate-response.txt 2>&1; then
+  fail "Duplicate SmartModel create unexpectedly succeeded"
+fi
+grep -qi 'AlreadyExists' /tmp/duplicate-response.txt ||
+  fail "Duplicate SmartModel create did not return ALREADY_EXISTS"
+
+long_identifier=$(printf 'x%.0s' $(seq 1 121))
+if grpc smartcatalog.v1.SmartModelService/CreateSmartModel \
+  "{\"identifier\":\"$long_identifier\",\"name\":\"Invalid Length\",\"type\":\"DEVICE\",\"category\":\"SMOKE_TEST\"}" \
+  > /tmp/validation-response.txt 2>&1; then
+  fail "Overlong identifier unexpectedly passed validation"
+fi
+grep -qi 'InvalidArgument' /tmp/validation-response.txt ||
+  fail "Overlong identifier did not return INVALID_ARGUMENT"
+
+log "Checking concurrent create for the same identifier"
+RACE_ID="smoke-k8s-race-$(date +%s)"
+grpc smartcatalog.v1.SmartModelService/CreateSmartModel \
+  "{\"identifier\":\"$RACE_ID\",\"name\":\"Concurrent Smoke Model\",\"type\":\"DEVICE\",\"category\":\"SMOKE_TEST_RACE\"}" \
+  > /tmp/race-first.txt 2>&1 &
+first_pid=$!
+grpc smartcatalog.v1.SmartModelService/CreateSmartModel \
+  "{\"identifier\":\"$RACE_ID\",\"name\":\"Concurrent Smoke Model\",\"type\":\"DEVICE\",\"category\":\"SMOKE_TEST_RACE\"}" \
+  > /tmp/race-second.txt 2>&1 &
+second_pid=$!
+wait "$first_pid" || true
+wait "$second_pid" || true
+race_successes=0
+race_duplicates=0
+for response_file in /tmp/race-first.txt /tmp/race-second.txt; do
+  if jq -e '.model.identifier' "$response_file" >/dev/null 2>&1; then
+    race_successes=$((race_successes + 1))
+  elif grep -qi 'AlreadyExists' "$response_file"; then
+    race_duplicates=$((race_duplicates + 1))
+  else
+    cat "$response_file" >&2
+    fail "Concurrent create returned an unexpected response"
+  fi
+done
+[ "$race_successes" -eq 1 ] && [ "$race_duplicates" -eq 1 ] ||
+  fail "Concurrent create must return exactly one success and one ALREADY_EXISTS"
+
 log "Ensuring pagination smoke-test models exist"
 PAGINATION_CATEGORY="SMOKE_TEST_PAGINATION"
 for suffix in 1 2 3; do
@@ -98,7 +143,7 @@ done
 log "Checking SmartModel pagination across two pages"
 first_page=$(grpc smartcatalog.v1.SmartModelService/SearchSmartModels \
   "{\"category\":\"$PAGINATION_CATEGORY\",\"pageSize\":2}")
-first_page_token=$(printf '%s' "$first_page" | jq -r '.nextPageToken // ""')
+first_page_token=$(printf '%s' "$first_page" | jq -r '.next_page_token // ""')
 [ "$(printf '%s' "$first_page" | jq '.models | length')" -eq 2 ] ||
   fail "First pagination page should contain exactly two models"
 [ -n "$first_page_token" ] ||
@@ -108,7 +153,7 @@ second_page=$(grpc smartcatalog.v1.SmartModelService/SearchSmartModels \
   "{\"category\":\"$PAGINATION_CATEGORY\",\"pageSize\":2,\"pageToken\":\"$first_page_token\"}")
 [ "$(printf '%s' "$second_page" | jq '.models | length')" -eq 1 ] ||
   fail "Second pagination page should contain exactly one model"
-[ -z "$(printf '%s' "$second_page" | jq -r '.nextPageToken // ""')" ] ||
+[ -z "$(printf '%s' "$second_page" | jq -r '.next_page_token // ""')" ] ||
   fail "Final pagination page should not return nextPageToken"
 
 all_page_ids=$(printf '%s\n%s' "$first_page" "$second_page" |
@@ -116,4 +161,4 @@ all_page_ids=$(printf '%s\n%s' "$first_page" "$second_page" |
 [ "$all_page_ids" = "smoke-k8s-pagination-1 smoke-k8s-pagination-2 smoke-k8s-pagination-3" ] ||
   fail "Pagination did not return the three expected models exactly once"
 
-log "PASS: readiness, gRPC reflection, model/feature CRUD, searches, association, and pagination"
+log "PASS: readiness, gRPC reflection, CRUD, searches, association, duplicate handling, validation, concurrent create, and pagination"
