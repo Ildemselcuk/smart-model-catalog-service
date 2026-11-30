@@ -1,0 +1,25 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smart-model-catalog-smoke
+  labels:
+    app: smart-model-catalog-smoke
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: smart-model-catalog-smoke
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: smoke-test
+          image: smart-model-catalog-smoke:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: HTTP_ADDR
+              value: smart-model-catalog:8080
+            - name: GRPC_ADDR
+              value: smart-model-catalog:9000

@@ -154,3 +154,41 @@ grpcurl -plaintext -d '{}' \
 
 Uygulama ilk başlangıçta kamera, akıllı saat, hava durumu ve film servisi örneklerini feature'larıyla birlikte idempotent biçimde ekler.
 
+### Kubernetes smoke testleri
+
+Smoke testleri Kubernetes kümesi içinde çalışan bir Job olarak yürütülür. Testler HTTP readiness, gRPC reflection, Smart Model ve Smart Feature CRUD işlemleri ile model-feature ilişkisini doğrular.
+
+Smoke test imajını Minikube ortamında oluşturun:
+
+```bash
+minikube image build -t smart-model-catalog-smoke:local -f src/main/docker/Dockerfile.k8s-smoke .
+```
+
+Smoke test Job'unu çalıştırın:
+
+```bash
+kubectl delete job smart-model-catalog-smoke --ignore-not-found
+kubectl apply -f k8s/smoke-test.yaml
+kubectl wait --for=condition=complete job/smart-model-catalog-smoke --timeout=300s
+kubectl logs job/smart-model-catalog-smoke
+```
+
+Job başarısız olursa detayları ve pod loglarını inceleyin:
+
+```bash
+kubectl describe job smart-model-catalog-smoke
+kubectl get pods -l job-name=smart-model-catalog-smoke
+kubectl logs job/smart-model-catalog-smoke
+```
+
+Smoke testleri `smoke-k8s-model` ve `smoke-k8s-feature` tanımlayıcılarını kullanır. Veri kalıcılığını doğrulamak için uygulama deployment'ını yeniden başlatıp Job'u tekrar çalıştırabilirsiniz:
+
+```bash
+kubectl rollout restart deployment/smart-model-catalog
+kubectl rollout status deployment/smart-model-catalog
+kubectl delete job smart-model-catalog-smoke --ignore-not-found
+kubectl apply -f k8s/smoke-test.yaml
+kubectl wait --for=condition=complete job/smart-model-catalog-smoke --timeout=300s
+kubectl logs job/smart-model-catalog-smoke
+```
+
