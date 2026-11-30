@@ -49,7 +49,7 @@ class SmartModelApplicationServiceTest {
         SmartModel result = service.create("camera", "Camera", "DEVICE", "CAMERA");
 
         ArgumentCaptor<SmartModelEntity> entity = ArgumentCaptor.forClass(SmartModelEntity.class);
-        verify(modelRepository).persist(entity.capture());
+        verify(modelRepository).persistAndFlush(entity.capture());
         assertEquals("camera", entity.getValue().getIdentifier());
         assertEquals("Camera", entity.getValue().getName());
         assertEquals("DEVICE", entity.getValue().getType());
