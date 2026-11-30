@@ -2,8 +2,10 @@ package com.ildemselcuk.smartcatalog.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
 
 import java.util.List;
 import java.util.Optional;
@@ -95,16 +97,35 @@ class SmartModelApplicationServiceTest {
     }
 
     @Test
-    void searchesAndNormalizesBlankFilters() {
+    void searchesAndLoadsFeaturesInOneBatch() {
         when(modelRepository.search(null, "Camera", null, "CAMERA"))
-                .thenReturn(List.of(model("camera")));
-        when(featureRepository.listByModelIdentifier("camera")).thenReturn(List.of());
+                .thenReturn(List.of(model("camera"), model("door")));
+        when(featureRepository.listByModelIdentifiers(List.of("camera", "door")))
+                .thenReturn(List.of(
+                        feature("snapshot", "camera"),
+                        feature("unlock", "door")));
 
         List<SmartModel> result = service.search(" ", "Camera", "", "CAMERA");
 
         verify(modelRepository).search(null, "Camera", null, "CAMERA");
-        assertEquals(List.of("camera"),
+        verify(featureRepository).listByModelIdentifiers(List.of("camera", "door"));
+        verify(featureRepository, never()).listByModelIdentifier(anyString());
+        assertEquals(List.of("camera", "door"),
                 result.stream().map(SmartModel::identifier).toList());
+        assertEquals(List.of("snapshot"),
+                result.get(0).features().stream().map(feature -> feature.identifier()).toList());
+        assertEquals(List.of("unlock"),
+                result.get(1).features().stream().map(feature -> feature.identifier()).toList());
+    }
+
+    @Test
+    void returnsEmptyResultWithoutQueryingFeaturesWhenNoModelsMatch() {
+        when(modelRepository.search("missing", null, null, null)).thenReturn(List.of());
+
+        List<SmartModel> result = service.search("missing", null, null, null);
+
+        assertEquals(List.of(), result);
+        verify(featureRepository, never()).listByModelIdentifiers(org.mockito.ArgumentMatchers.anyList());
     }
 
     private static SmartModelEntity model(String identifier) {
