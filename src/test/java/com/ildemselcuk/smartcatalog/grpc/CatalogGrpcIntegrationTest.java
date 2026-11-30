@@ -147,7 +147,7 @@ class CatalogGrpcIntegrationTest {
 
     @Test
     void searchesModelsAndLoadsAllFeaturesUsingTwoSqlStatements() {
-        for (int i = 0; i < 100; i++) {
+        for (int i = 0; i < 102; i++) {
             String modelIdentifier = unique("n-plus-one-model");
             createModel(modelIdentifier, "N+1 Test Model " + i, "DEVICE", "N_PLUS_ONE");
             featureClient.createSmartFeature(CreateSmartFeatureRequest.newBuilder()
@@ -170,10 +170,10 @@ class CatalogGrpcIntegrationTest {
         long actualSqlStatements = statistics.getPrepareStatementCount();
         long previousNPlusOneStatementCount = 1L + response.getModelsCount();
 
-        assertEquals(100, response.getModelsCount());
+        assertEquals(102, response.getModelsCount());
         assertEquals(2L, actualSqlStatements,
                 "Search must execute one model query and one batched feature query");
-        assertEquals(100, response.getModelsList().stream()
+        assertEquals(102, response.getModelsList().stream()
                 .mapToInt(model -> model.getFeaturesCount())
                 .sum());
 
