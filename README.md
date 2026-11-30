@@ -22,6 +22,8 @@ Quarkus ve gRPC ile geliştirilmiş, Smart Model ve bunlara bağlı Smart Featur
 | `SmartFeatureService` | `GetSmartFeature` | Identifier ile feature |
 | `SmartFeatureService` | `SearchSmartFeatures` | Filtrelerle eşleşen feature'lar |
 
+Create isteklerinde `identifier` ve `smart_model_identifier` 120 karakteri aşamaz; alfanümerik karakterle başlamalı ve yalnızca harf, rakam, `.`, `_`, `:` ve `-` içermelidir. `name` en fazla 200, `type` ve `category` en fazla 80 karakterdir. Zorunlu alanlar boş bırakılamaz. Bu sınırlar veritabanı kolonlarıyla aynıdır. Tekrarlanan identifier için gRPC `ALREADY_EXISTS`, geçersiz alanlar için `INVALID_ARGUMENT` döner. Uygulama ön kontrolü hızlı geri bildirim sağlar; eşzamanlı isteklerde son güvence veritabanı primary key constraint'idir.
+
 Arama alanları `identifier`, `name`, `type` ve `category` değerlerini exact-match olarak kullanır. Feature araması ayrıca `smart_model_identifier` kabul eder. Filtre verilmezse bütün kayıtlar eşleşir. Smart Model araması `page_size` ve `page_token` ile sayfalanır: varsayılan sayfa boyutu 20, izin verilen en yüksek değer 100'dür. Yanıttaki `next_page_token`, sonraki sayfayı almak için aynı filtreler ve `page_size` ile tekrar gönderilir; boş token başka sayfa olmadığını belirtir.
 
 ## Test ve build
@@ -35,13 +37,7 @@ Gereksinim: Java 21. Maven kurulumu gerekmez; Maven Wrapper projededir.
 
 Test profili H2'yi PostgreSQL uyumluluk modunda kullanır. Üretim ve Kubernetes çalışma zamanı PostgreSQL kullanır.
 
-Test paketi şunları içerir:
-
-- `SmartModelApplicationService` için 7 unit test
-- `SmartFeatureApplicationService` için 7 unit test
-- Uçtan uca gRPC akışları için 9 integration test
-
-Toplam 23 test; model ve feature oluşturma, getirme, arama, sayfalama, geçersiz sayfa token'ı, doğrulama, duplicate identifier ve bulunamayan kaynak senaryolarını kapsar.
+Test paketi unit ve gRPC integration testlerinden oluşur. Model ve feature oluşturma, getirme, arama, sayfalama, geçersiz sayfa token'ı, zorunlu alanlar, kolon uzunluğu sınırları, identifier formatı, duplicate identifier, eşzamanlı create ve bulunamayan kaynak senaryolarını kapsar. Eşzamanlı create testi aynı identifier ile iki gRPC isteği gönderir ve bir başarılı yanıt ile bir `ALREADY_EXISTS` yanıtı bekler.
 
 ## Docker ile çalıştırma
 
@@ -164,7 +160,7 @@ Uygulama ilk başlangıçta kamera, akıllı saat, hava durumu ve film servisi �
 
 ### Kubernetes smoke testleri
 
-Smoke testleri Kubernetes kümesi içinde çalışan bir Job olarak yürütülür. Testler HTTP readiness, gRPC reflection, Smart Model ve Smart Feature CRUD işlemleri ile model-feature ilişkisini doğrular.
+Smoke testleri Kubernetes kümesi içinde çalışan bir Job olarak yürütülür. Testler HTTP readiness, gRPC reflection, Smart Model ve Smart Feature CRUD işlemleri, model-feature ilişkisi, duplicate identifier (`ALREADY_EXISTS`), geçersiz identifier uzunluğu (`INVALID_ARGUMENT`), aynı identifier ile eşzamanlı create (bir başarı ve bir `ALREADY_EXISTS`) ve sayfalama davranışını doğrular.
 
 Smoke test imajını Minikube ortamında oluşturun:
 
