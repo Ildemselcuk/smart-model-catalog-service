@@ -99,13 +99,17 @@ grpcurl -plaintext \
 
 Model arama:
 
+**İlk sayfa:**
+
 ```bash
 grpcurl -plaintext \
   -d '{"type":"DEVICE","category":"SENSOR","pageSize":20}' \
   localhost:9000 smartcatalog.v1.SmartModelService/SearchSmartModels
 ```
 
-Yanıtta `nextPageToken` doluysa sonraki sayfayı almak için token'ı aynı arama isteğine ekleyin:
+**Sonraki sayfa:**
+
+`nextPageToken`, ilk yanıtın sonraki sayfa için verdiği devam token'ıdır. Bu değeri `pageToken` olarak gönderin. Token gelmiyorsa başka sayfa yoktur.
 
 ```bash
 grpcurl -plaintext \
